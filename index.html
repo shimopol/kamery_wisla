@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CCTV Monitor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --green: #00ff41;
+    --green-dim: #00a829;
+    --green-dark: #003a0f;
+    --bg: #020d04;
+    --panel: #050f06;
+    --border: #0f3a14;
+    --red: #ff2244;
+    --amber: #ffaa00;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--green);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* CRT flicker */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.4) 100%);
+    pointer-events: none;
+    z-index: 999;
+    animation: flicker 8s infinite;
+  }
+
+  @keyframes flicker {
+    0%,100% { opacity: 1; }
+    92% { opacity: 1; }
+    92.5% { opacity: 0.92; }
+    93% { opacity: 1; }
+    96% { opacity: 1; }
+    96.3% { opacity: 0.88; }
+    96.6% { opacity: 1; }
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-weight: 900;
+    font-size: 14px;
+    letter-spacing: 3px;
+    color: var(--green);
+    text-shadow: 0 0 12px var(--green);
+  }
+
+  .logo span { color: var(--red); }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 10px;
+    color: var(--green-dim);
+  }
+
+  .rec-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 8px var(--red);
+    animation: blink 1.2s infinite;
+  }
+
+  @keyframes blink {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.1; }
+  }
+
+  .clock {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    color: var(--amber);
+    text-shadow: 0 0 6px var(--amber);
+  }
+
+  /* MAIN GRID */
+  .grid {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* CAMERA CARD */
+  .cam-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 0 20px rgba(0,255,65,0.04), inset 0 0 30px rgba(0,0,0,0.5);
+    transition: border-color 0.2s;
+  }
+
+  .cam-card.active {
+    border-color: var(--green-dim);
+    box-shadow: 0 0 20px rgba(0,255,65,0.15), inset 0 0 30px rgba(0,0,0,0.5);
+  }
+
+  .cam-card.fullscreen-mode {
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+    border-radius: 0;
+    margin: 0;
+    border: none;
+  }
+
+  /* cam top bar */
+  .cam-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    background: rgba(0,0,0,0.6);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cam-id {
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--green);
+    text-shadow: 0 0 8px var(--green);
+  }
+
+  .cam-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn-icon {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--green-dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 2px 7px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+  }
+
+  .btn-icon:hover, .btn-icon:active {
+    background: var(--green-dark);
+    color: var(--green);
+    border-color: var(--green-dim);
+  }
+
+  /* iframe wrapper */
+  .cam-feed {
+    position: relative;
+    width: 100%;
+    padding-top: 56.25%; /* 16:9 */
+    background: #000;
+  }
+
+  .cam-feed iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  /* cam bottom bar */
+  .cam-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    background: rgba(0,0,0,0.6);
+    border-top: 1px solid var(--border);
+    font-size: 9px;
+    color: var(--green-dim);
+  }
+
+  .live-badge {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--red);
+    font-size: 9px;
+  }
+
+  .live-badge .dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 6px var(--red);
+    animation: blink 1.2s infinite;
+  }
+
+  /* FULLSCREEN cam-feed adjusts */
+  .cam-card.fullscreen-mode .cam-feed {
+    padding-top: 0;
+    height: calc(100dvh - 60px);
+  }
+
+  /* BOTTOM NAV */
+  nav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    display: flex;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    z-index: 200;
+  }
+
+  .nav-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--green-dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    padding: 10px 4px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    transition: color 0.15s;
+    letter-spacing: 1px;
+  }
+
+  .nav-btn .icon { font-size: 16px; }
+
+  .nav-btn.active, .nav-btn:hover {
+    color: var(--green);
+    text-shadow: 0 0 8px var(--green);
+  }
+
+  /* spacer for fixed nav */
+  .nav-spacer { height: 60px; }
+
+  /* grid 2x2 mode on tablet+ */
+  @media (min-width: 600px) {
+    .grid.view-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">SEC<span>///</span>VIEW</div>
+  <div class="status-bar">
+    <div class="rec-dot"></div>
+    <span>REC</span>
+    <span class="clock" id="clock">00:00:00</span>
+  </div>
+</header>
+
+<div class="grid" id="camGrid">
+
+  <div class="cam-card" id="cam1">
+    <div class="cam-bar">
+      <span class="cam-id">CAM-01 / EXT-N</span>
+      <div class="cam-actions">
+        <button class="btn-icon" onclick="toggleFullscreen('cam1')">⛶</button>
+      </div>
+    </div>
+    <div class="cam-feed">
+      <iframe src="https://polineo.pl:5443/LiveApp/play.html?id=283329760827873972058301"
+        allowfullscreen mozallowfullscreen webkitallowfullscreen
+        scrolling="no" marginwidth="0" frameborder="0"
+        allow="autoplay; fullscreen"></iframe>
+    </div>
+    <div class="cam-footer">
+      <span>283329...301</span>
+      <span class="live-badge"><span class="dot"></span>LIVE</span>
+      <span id="date1"></span>
+    </div>
+  </div>
+
+  <div class="cam-card" id="cam2">
+    <div class="cam-bar">
+      <span class="cam-id">CAM-02 / EXT-S</span>
+      <div class="cam-actions">
+        <button class="btn-icon" onclick="toggleFullscreen('cam2')">⛶</button>
+      </div>
+    </div>
+    <div class="cam-feed">
+      <iframe src="https://polineo.pl:5443/LiveApp/play.html?id=218207712912278078662114"
+        allowfullscreen mozallowfullscreen webkitallowfullscreen
+        scrolling="no" marginwidth="0" frameborder="0"
+        allow="autoplay; fullscreen"></iframe>
+    </div>
+    <div class="cam-footer">
+      <span>218207...114</span>
+      <span class="live-badge"><span class="dot"></span>LIVE</span>
+      <span id="date2"></span>
+    </div>
+  </div>
+
+  <div class="cam-card" id="cam3">
+    <div class="cam-bar">
+      <span class="cam-id">CAM-03 / INT-A</span>
+      <div class="cam-actions">
+        <button class="btn-icon" onclick="toggleFullscreen('cam3')">⛶</button>
+      </div>
+    </div>
+    <div class="cam-feed">
+      <iframe src="https://polineo.pl:5443/LiveApp/play.html?id=26YIBqHpuUpfSr4W419819102217657"
+        allowfullscreen mozallowfullscreen webkitallowfullscreen
+        scrolling="no" marginwidth="0" frameborder="0"
+        allow="autoplay; fullscreen"></iframe>
+    </div>
+    <div class="cam-footer">
+      <span>26YIBq...657</span>
+      <span class="live-badge"><span class="dot"></span>LIVE</span>
+      <span id="date3"></span>
+    </div>
+  </div>
+
+  <div class="cam-card" id="cam4">
+    <div class="cam-bar">
+      <span class="cam-id">CAM-04 / INT-B</span>
+      <div class="cam-actions">
+        <button class="btn-icon" onclick="toggleFullscreen('cam4')">⛶</button>
+      </div>
+    </div>
+    <div class="cam-feed">
+      <iframe src="https://polineo.pl:5443/LiveApp/play.html?id=346424561841393721942925"
+        allowfullscreen mozallowfullscreen webkitallowfullscreen
+        scrolling="no" marginwidth="0" frameborder="0"
+        allow="autoplay; fullscreen"></iframe>
+    </div>
+    <div class="cam-footer">
+      <span>346424...925</span>
+      <span class="live-badge"><span class="dot"></span>LIVE</span>
+      <span id="date4"></span>
+    </div>
+  </div>
+
+</div>
+
+<div class="nav-spacer"></div>
+
+<nav>
+  <button class="nav-btn active" id="btnList" onclick="setView('list')">
+    <span class="icon">☰</span>LISTA
+  </button>
+  <button class="nav-btn" id="btnGrid" onclick="setView('grid')">
+    <span class="icon">⊞</span>SIATKA
+  </button>
+</nav>
+
+<script>
+  // Clock
+  function updateClock() {
+    const now = new Date();
+    const t = now.toLocaleTimeString('pl-PL');
+    const d = now.toLocaleDateString('pl-PL', {day:'2-digit',month:'2-digit'});
+    document.getElementById('clock').textContent = t;
+    ['date1','date2','date3','date4'].forEach(id => {
+      document.getElementById(id).textContent = d;
+    });
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // View modes
+  function setView(mode) {
+    const grid = document.getElementById('camGrid');
+    document.getElementById('btnList').classList.toggle('active', mode === 'list');
+    document.getElementById('btnGrid').classList.toggle('active', mode === 'grid');
+    if (mode === 'grid') {
+      grid.classList.add('view-grid');
+    } else {
+      grid.classList.remove('view-grid');
+    }
+  }
+
+  // Fullscreen per camera
+  let fsCard = null;
+  function toggleFullscreen(id) {
+    const card = document.getElementById(id);
+    if (fsCard === card) {
+      card.classList.remove('fullscreen-mode');
+      document.body.style.overflow = '';
+      fsCard = null;
+    } else {
+      if (fsCard) fsCard.classList.remove('fullscreen-mode');
+      card.classList.add('fullscreen-mode');
+      document.body.style.overflow = 'hidden';
+      fsCard = card;
+    }
+  }
+
+  // Close fullscreen on back swipe / ESC
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && fsCard) {
+      fsCard.classList.remove('fullscreen-mode');
+      document.body.style.overflow = '';
+      fsCard = null;
+    }
+  });
+
+  // Touch swipe down to close fullscreen
+  let touchStartY = 0;
+  document.addEventListener('touchstart', e => { touchStartY = e.touches[0].clientY; });
+  document.addEventListener('touchend', e => {
+    if (fsCard && e.changedTouches[0].clientY - touchStartY > 80) {
+      fsCard.classList.remove('fullscreen-mode');
+      document.body.style.overflow = '';
+      fsCard = null;
+    }
+  });
+</script>
+</body>
+</html>
